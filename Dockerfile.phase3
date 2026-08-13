@@ -149,6 +149,11 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # - clang: native compiler invoked by the wrapper
 # - lld: used in some macOS arm64 link paths
 # - libxml2: libtapi runtime dep (TBD parsing)
+# - llvm: the only source of /usr/bin/dsymutil, which clang does not provide.
+#   osxcross installs <target>-dsymutil as symlinks to that path and leaves the
+#   distro to supply the binary; without it every darwin link that carries DWARF
+#   fails, because macOS puts DWARF in a .dSYM bundle the linker has to build.
+#   This is the runtime package — llvm-dev stays excluded.
 # - We exclude libxml2-dev/llvm-dev/cmake/git etc. (build-only) to save ~1 GB
 RUN apt-get update && apt-get install -y --no-install-recommends \
         bash \
@@ -156,6 +161,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         clang \
         libxml2 \
         lld \
+        llvm \
         make \
     && rm -rf /var/lib/apt/lists/*
 

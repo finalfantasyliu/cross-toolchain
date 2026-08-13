@@ -87,6 +87,15 @@ ENV DEBIAN_FRONTEND=noninteractive \
     LC_ALL=C.UTF-8
 
 # Runtime helpers + osxcross runtime deps + gosu/sudo for entrypoint user switching
+#
+# llvm is what supplies /usr/bin/dsymutil, and clang does NOT — note this is the
+# runtime llvm package, not the llvm-dev we deliberately leave out. macOS keeps
+# DWARF in a separate .dSYM bundle instead of inside the binary, so Go's linker
+# shells out to dsymutil for any darwin link that carries debug info; release
+# builds escape it only because -s -w drop the DWARF first. osxcross does not
+# ship the tool either — it installs <target>-dsymutil as symlinks to
+# /usr/bin/dsymutil and expects the distro to provide the real thing, so without
+# this package those symlinks dangle and `debug` darwin builds fail outright.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         bash \
         bzip2 \
@@ -100,6 +109,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         less \
         libxml2 \
         lld \
+        llvm \
         make \
         ninja-build \
         patch \
@@ -200,6 +210,21 @@ RUN set -eux; \
     tar -C /usr/local -xzf "go${GO_VERSION}.linux-${GO_ARCH}.tar.gz"; \
     rm -f /tmp/go*.tar.gz; \
     /usr/local/go/bin/go version
+
+# goversioninfo: turns a versioninfo.json into the resource.syso that `go build`
+# links automatically, which is how a Windows binary gets its version/product
+# fields. Pinned rather than @latest so the image stays reproducible.
+#
+# GOBIN puts it on PATH without depending on GOPATH layout. GOFLAGS is cleared
+# because `go install pkg@version` refuses to resolve a version while a vendor/
+# directory is in scope, and GOOS/GOARCH are cleared so go builds a tool this
+# image can actually run rather than treating it as a cross-compile.
+ARG GOVERSIONINFO_VERSION=v1.7.0
+RUN set -eux; \
+    GOFLAGS= GOOS= GOARCH= GOBIN=/usr/local/bin \
+        /usr/local/go/bin/go install \
+        github.com/josephspurrier/goversioninfo/cmd/goversioninfo@${GOVERSIONINFO_VERSION}; \
+    command -v goversioninfo
 
 # Autotools-friendly symlinks. autoconf's config.sub recognizes
 # aarch64-linux-gnu / x86_64-linux-gnu, but not -centos6/-centos7. These
